@@ -8,41 +8,67 @@ A media company needs a secure and monitored file-sharing system for internal te
 
 ## Architecture Overview
 
-```
-                              ┌─────────────────────────────┐
-                              │      Internet / Users        │
-                              └──────────────┬───────────────┘
-                                             │
-                              ┌──────────────▼───────────────┐
-                              │      Internet Gateway         │
-                              └──────────────┬───────────────┘
-                                             │
-        ┌────────────────────────────────────────────────────────────┐
-        │                    VPC (10.0.0.0/16)                        │
-        │                                                              │
-        │   ┌─────────────────────┐         ┌─────────────────────┐  │
-        │   │   Public Subnet AZ1  │         │   Public Subnet AZ2  │  │
-        │   │  ┌────────────────┐  │         │   ┌───────────────┐ │  │
-        │   │  │ Bastion Host   │  │         │   │  NAT Gateway  │ │  │
-        │   │  └────────────────┘  │         │   └───────────────┘ │  │
-        │   └──────────┬──────────┘         └──────────┬──────────┘  │
-        │              │ SSM Session Manager             │             │
-        │   ┌──────────▼──────────┐         ┌───────────▼──────────┐ │
-        │   │  Private Subnet AZ1  │         │  Private Subnet AZ2   │ │
-        │   │ ┌──────────────────┐│         │ ┌───────────────────┐ │ │
-        │   │ │ processing-1 EC2 ││         │ │ processing-2 EC2  │ │ │
-        │   │ └──────────────────┘│         │ └───────────────────┘ │ │
-        │   └──────────────────────┘         └───────────────────────┘ │
-        └──────────────────────────────────────────────────────────────┘
-                                             │
-                              ┌──────────────▼───────────────┐
-                              │   S3 Bucket (SSE-KMS)         │
-                              │   secure-fs-files-*           │
-                              │   Versioned + Lifecycle rules │
-                              └───────────────────────────────┘
+                           ┌───────────────────────────┐
+                           │        End Users          │
+                           └─────────────┬─────────────┘
+                                         │ HTTPS
+                                         ▼
+                           ┌───────────────────────────┐
+                           │     Internet Gateway      │
+                           └─────────────┬─────────────┘
+                                         │
+        ┌─────────────────────────────────────────────────────────────────────┐
+        │                         AWS VPC (10.0.0.0/16)                       │
+        │                                                                     │
+        │ ┌──────────────────────┐           ┌──────────────────────┐         │
+        │ │ Public Subnet (AZ1)  │           │ Public Subnet (AZ2)  │         │
+        │ │                      │           │                      │         │
+        │ │ Bastion Host (EC2)   │           │ NAT Gateway          │         │
+        │ │ + SSM Agent          │           │                      │         │
+        │ └──────────┬───────────┘           └──────────┬───────────┘         │
+        │            │                                  │                     │
+        │            │ Session Manager                  │ Internet Access     │
+        │            ▼                                  │                     │
+        │ ┌──────────────────────┐           ┌──────────────────────┐         │
+        │ │ Private Subnet (AZ1) │           │ Private Subnet (AZ2) │         │
+        │ │                      │           │                      │         │
+        │ │ EC2 Processing-1     │           │ EC2 Processing-2     │         │
+        │ │ CloudWatch Agent     │           │ CloudWatch Agent     │         │
+        │ └──────────┬───────────┘           └──────────┬───────────┘         │
+        └────────────┼──────────────────────────────────┼─────────────────────┘
+                     │                                  │
+                     └───────────────┬──────────────────┘
+                                     │
+                                     ▼
+                     ┌────────────────────────────────┐
+                     │ S3 Bucket (SSE-KMS Encrypted)  │
+                     │ Versioning                     │
+                     │ Lifecycle Policy               │
+                     │ Block Public Access            │
+                     └────────────────────────────────┘
 
-     Cross-cutting:  IAM Roles  →  CloudWatch Logs/Alarms/Dashboard  →  CloudTrail  →  SNS
-```
+
+            ───────────────────── Security & Monitoring ─────────────────────
+
+                 IAM Roles
+                     │
+                     ▼
+          Upload │ Read │ Admin
+
+                     │
+
+      CloudTrail ─────────► CloudWatch Logs ─────────► Metric Filters
+             │                     │                          │
+             │                     ▼                          ▼
+             │             CloudWatch Dashboard         CloudWatch Alarms
+             │                                                │
+             ▼                                                ▼
+     Encrypted Trail Bucket -----------------------------> SNS Email Alerts
+
+                     ▲
+                     │
+                Customer Managed
+                     KMS Key
 
 ## What Was Built
 
